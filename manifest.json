@@ -5,7 +5,8 @@
   "description": "AI-powered Instagram Growth Companion. Scrape stats, auto-draft replies, and write content with Gemini.",
   "permissions": [
     "storage",
-    "alarms"
+    "alarms",
+    "downloads"
   ],
   "host_permissions": [
     "https://*.instagram.com/*"

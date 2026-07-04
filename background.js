@@ -155,6 +155,23 @@ async function callGemini(prompt, systemInstruction = '') {
   return text;
 }
 
+// Download post media files (reel videos / photos) to InstaAI/<postCode>_<n>.<ext>
+async function downloadMedia(postCode, items) {
+  if (!items || items.length === 0) {
+    throw new Error('No downloadable media found for this post.');
+  }
+  const safeCode = String(postCode || 'post').replace(/[^a-zA-Z0-9_-]/g, '');
+  for (let i = 0; i < items.length; i++) {
+    const ext = items[i].type === 'video' ? 'mp4' : 'jpg';
+    const suffix = items.length > 1 ? `_${i + 1}` : '';
+    await chrome.downloads.download({
+      url: items[i].url,
+      filename: `InstaAI/${safeCode}${suffix}.${ext}`
+    });
+  }
+  await logAction('success', `Started download of ${items.length} file(s) from post ${safeCode}.`);
+}
+
 // Message Router
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message.action === 'CALL_GEMINI') {
@@ -170,6 +187,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return false;
   }
   
+  if (message.action === 'DOWNLOAD_MEDIA') {
+    downloadMedia(message.postCode, message.items)
+      .then(() => sendResponse({ success: true }))
+      .catch(err => sendResponse({ success: false, error: err.message }));
+    return true;
+  }
+
   if (message.action === 'LOG_EVENT') {
     logAction(message.type, message.message)
       .then(() => sendResponse({ success: true }));

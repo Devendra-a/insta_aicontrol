@@ -88,7 +88,14 @@ async function fetchInstagramData() {
     
     if (feedData && feedData.items) {
       recentPosts = feedData.items.slice(0, 10).map(post => {
+        // Collect downloadable media (video for reels, best image for photos; every item for carousels)
+        const extractMedia = (item) => item.video_versions?.[0]?.url
+          ? { type: 'video', url: item.video_versions[0].url }
+          : { type: 'photo', url: item.image_versions2?.candidates?.[0]?.url || '' };
+        const mediaItems = (post.carousel_media ? post.carousel_media.map(extractMedia) : [extractMedia(post)])
+          .filter(m => m.url);
         return {
+          mediaItems,
           id: post.id,
           code: post.code,
           timestamp: post.taken_at,
@@ -567,10 +574,11 @@ function injectAIWidget() {
                       <th>Post</th>
                       <th>Likes</th>
                       <th>Comments</th>
+                      <th>Save</th>
                     </tr>
                   </thead>
                   <tbody id="posts-table-body">
-                    <tr><td colspan="3" class="center-text">No data fetched yet.</td></tr>
+                    <tr><td colspan="4" class="center-text">No data fetched yet.</td></tr>
                   </tbody>
                 </table>
               </div>
@@ -812,6 +820,27 @@ function setupWidgetListeners(shadow) {
   });
 }
 
+// Download a post's media (reel video or photo) via the background downloads API
+async function downloadPostMedia(post, btn) {
+  if (btn) { btn.disabled = true; btn.textContent = '…'; }
+  try {
+    const response = await chrome.runtime.sendMessage({
+      action: 'DOWNLOAD_MEDIA',
+      postCode: post.code,
+      items: post.mediaItems
+    });
+    if (response && response.success) {
+      await logMessage('success', `Downloading ${post.mediaItems.length} file(s) from post #${post.code}.`);
+      if (btn) btn.textContent = '✓';
+    } else {
+      throw new Error(response?.error || 'No response from background worker.');
+    }
+  } catch (err) {
+    await logMessage('error', `Download failed for post #${post.code}: ${err.message}`);
+    if (btn) { btn.disabled = false; btn.textContent = '⬇'; }
+  }
+}
+
 // UI Rendering Helpers
 function updateDashboardUI() {
   if (!shadowRootRef || !currentProfile) return;
@@ -857,7 +886,12 @@ function updateDashboardUI() {
         </td>
         <td>${(post.likes || 0).toLocaleString()}</td>
         <td>${(post.commentsCount || 0).toLocaleString()}</td>
+        <td>${post.mediaItems?.length ? `<button class="action-btn-sm download-btn" title="Download ${post.mediaItems[0].type === 'video' ? 'reel' : 'photo'}">⬇</button>` : ''}</td>
       `;
+      const dlBtn = row.querySelector('.download-btn');
+      if (dlBtn) {
+        dlBtn.addEventListener('click', () => downloadPostMedia(post, dlBtn));
+      }
       tableBody.appendChild(row);
     });
   } else {
