@@ -1,0 +1,40 @@
+{
+  "manifest_version": 3,
+  "name": "InstaAI Growth Manager",
+  "version": "1.0",
+  "description": "AI-powered Instagram Growth Companion. Scrape stats, auto-draft replies, and write content with Gemini.",
+  "permissions": [
+    "storage",
+    "alarms"
+  ],
+  "host_permissions": [
+    "https://*.instagram.com/*"
+  ],
+  "action": {
+    "default_title": "InstaAI Growth Manager"
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://*.instagram.com/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "dashboard.css"
+      ],
+      "matches": [
+        "https://*.instagram.com/*"
+      ]
+    }
+  ]
+}
