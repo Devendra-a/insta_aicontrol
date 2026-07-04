@@ -530,6 +530,7 @@ function injectAIWidget() {
         <button class="nav-btn active" data-tab="dashboard">Dashboard</button>
         <button class="nav-btn" data-tab="engagement">Engagement</button>
         <button class="nav-btn" data-tab="planner">Planner</button>
+        <button class="nav-btn" data-tab="downloader">Downloader</button>
         <button class="nav-btn" data-tab="settings">Settings</button>
         <button class="nav-btn" data-tab="logs">Logs</button>
       </div>
@@ -623,6 +624,23 @@ function injectAIWidget() {
               <div id="planner-results" class="scroll-box-md">
                 <p class="hollow-text">Your drafted viral concepts will appear here.</p>
               </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Downloader Tab -->
+        <div id="tab-downloader" class="tab-content">
+          <div class="downloader-box">
+            <div class="downloader-input-group">
+              <input type="text" id="downloader-url" placeholder="Paste Instagram Post or Reel URL here...">
+              <div class="downloader-btn-row">
+                <button id="btn-fetch-media" class="primary-btn">Fetch Media</button>
+                <button id="btn-detect-current" class="action-btn">Use Current Post</button>
+              </div>
+            </div>
+            
+            <div class="media-download-results" id="downloader-results">
+              <p class="hollow-text">Enter a link or click "Use Current Post" to download media.</p>
             </div>
           </div>
         </div>
@@ -812,12 +830,157 @@ function setupWidgetListeners(shadow) {
     generatePlannedContent(topic);
   });
 
+  // Downloader Tab Listeners
+  shadow.querySelector('#btn-fetch-media').addEventListener('click', () => {
+    const url = shadow.querySelector('#downloader-url').value.trim();
+    if (!url) {
+      alert('Please paste an Instagram Post or Reel URL first.');
+      return;
+    }
+    const shortcode = getShortcodeFromUrl(url);
+    if (!shortcode) {
+      alert('Invalid URL. Could not find post or reel shortcode.');
+      return;
+    }
+    fetchAndRenderMedia(shortcode);
+  });
+
+  shadow.querySelector('#btn-detect-current').addEventListener('click', () => {
+    const shortcode = getShortcodeFromUrl(window.location.href);
+    if (!shortcode) {
+      alert('You are not currently viewing an Instagram post or reel page. Go to a post and try again, or paste the URL manually.');
+      return;
+    }
+    shadow.querySelector('#downloader-url').value = window.location.href;
+    fetchAndRenderMedia(shortcode);
+  });
+
   // Clear logs button
   shadow.querySelector('#btn-clear-logs').addEventListener('click', async () => {
     logs = [];
     await chrome.storage.local.set({ logs: [] });
     updateLogsUI();
   });
+}
+
+// Extract shortcode from Instagram URL
+function getShortcodeFromUrl(url) {
+  const match = url.match(/(?:\/p\/|\/reel\/|\/reels\/)([a-zA-Z0-9_-]+)/);
+  return match ? match[1] : null;
+}
+
+// Fetch media info from shortcode (works for other profiles' public posts/reels too!)
+async function fetchAndRenderMedia(shortcode) {
+  const resultsContainer = shadowRootRef.querySelector('#downloader-results');
+  resultsContainer.innerHTML = `
+    <div class="ai-loading">
+      <div class="spinner"></div>
+      <p>Fetching media URLs from Instagram...</p>
+    </div>
+  `;
+
+  try {
+    const res = await fetch(`/api/v1/media/web_info/?shortcode=${shortcode}`, {
+      headers: { 'x-ig-app-id': '936619743392459' }
+    });
+
+    if (!res.ok) {
+      throw new Error(`Instagram API Error: HTTP ${res.status}`);
+    }
+
+    const data = await res.json();
+    if (!data || !data.items || data.items.length === 0) {
+      throw new Error('No media data returned. The post might be private or deleted.');
+    }
+
+    const post = data.items[0];
+    const mediaItems = [];
+    const postCode = post.code;
+    const ownerName = post.user?.username || 'user';
+
+    // 1: Photo, 2: Video, 8: Carousel
+    if (post.media_type === 1) {
+      const url = post.image_versions2?.candidates?.[0]?.url;
+      if (url) {
+        mediaItems.push({ type: 'image', url: url, previewUrl: url });
+      }
+    } else if (post.media_type === 2) {
+      const url = post.video_versions?.[0]?.url;
+      const previewUrl = post.image_versions2?.candidates?.[0]?.url;
+      if (url) {
+        mediaItems.push({ type: 'video', url: url, previewUrl: previewUrl || '' });
+      }
+    } else if (post.media_type === 8 && post.carousel_media) {
+      post.carousel_media.forEach(item => {
+        if (item.media_type === 1) {
+          const url = item.image_versions2?.candidates?.[0]?.url;
+          if (url) mediaItems.push({ type: 'image', url: url, previewUrl: url });
+        } else if (item.media_type === 2) {
+          const url = item.video_versions?.[0]?.url;
+          const previewUrl = item.image_versions2?.candidates?.[0]?.url;
+          if (url) mediaItems.push({ type: 'video', url: url, previewUrl: previewUrl || '' });
+        }
+      });
+    }
+
+    if (mediaItems.length === 0) {
+      throw new Error('Could not find any downloadable images or videos in this post.');
+    }
+
+    // Render results
+    resultsContainer.innerHTML = `
+      <div class="dl-post-card">
+        <div class="dl-post-header">
+          <strong>@${escapeHTML(ownerName)}</strong>
+          <span>Post #${escapeHTML(postCode)}</span>
+        </div>
+        <div class="dl-caption scroll-box-sm">${escapeHTML(post.caption?.text || 'No caption.')}</div>
+        <div class="dl-items-grid">
+          ${mediaItems.map((item, idx) => `
+            <div class="dl-item-card">
+              <img src="${item.previewUrl || 'https://www.instagram.com/static/images/anonymousUser.jpg/d6d7c7c8c69c.jpg'}" class="dl-item-thumb" />
+              <button class="primary-btn btn-dl-item" data-index="${idx}">${item.type === 'video' ? 'Download Reel/Video' : 'Download Photo'}</button>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+    `;
+
+    // Bind click events to download buttons
+    const dlBtns = resultsContainer.querySelectorAll('.btn-dl-item');
+    dlBtns.forEach(btn => {
+      btn.addEventListener('click', async (e) => {
+        const idx = parseInt(btn.getAttribute('data-index'));
+        const item = mediaItems[idx];
+        btn.disabled = true;
+        btn.textContent = 'Downloading...';
+        
+        try {
+          const dlRes = await chrome.runtime.sendMessage({
+            action: 'DOWNLOAD_MEDIA',
+            postCode: `${ownerName}_${postCode}`,
+            items: [item]
+          });
+          if (dlRes && dlRes.success) {
+            btn.textContent = '✓ Downloaded';
+            await logMessage('success', `Downloaded media item ${idx + 1} from @${ownerName}'s post #${postCode}.`);
+          } else {
+            throw new Error(dlRes?.error || 'Unknown download error');
+          }
+        } catch (err) {
+          btn.disabled = false;
+          btn.textContent = 'Retry Download';
+          await logMessage('error', `Download failed: ${err.message}`);
+        }
+      });
+    });
+
+    await logMessage('success', `Fetched ${mediaItems.length} media items from @${ownerName}'s post #${postCode}.`);
+
+  } catch (err) {
+    resultsContainer.innerHTML = `<p class="error-msg">Failed to load media: ${escapeHTML(err.message)}</p>`;
+    await logMessage('error', `Media fetch failed: ${err.message}`);
+  }
 }
 
 // Download a post's media (reel video or photo) via the background downloads API

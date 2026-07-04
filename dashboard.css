@@ -1045,3 +1045,120 @@ input:checked + .slider:before {
 .log-item.error .log-text {
   color: #f87171;
 }
+
+/* Downloader Tab UI */
+.downloader-box {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.downloader-input-group {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.downloader-input-group input[type="text"] {
+  background: rgba(0, 0, 0, 0.25);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 8px;
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 12px;
+  padding: 10px;
+  width: 100%;
+  transition: all 0.2s ease;
+}
+
+.downloader-input-group input[type="text"]:focus {
+  outline: none;
+  border-color: rgba(238, 42, 123, 0.5);
+  box-shadow: 0 0 8px rgba(238, 42, 123, 0.15);
+}
+
+.downloader-btn-row {
+  display: flex;
+  gap: 10px;
+}
+
+.downloader-btn-row .primary-btn,
+.downloader-btn-row .action-btn {
+  flex: 1;
+  padding: 8px 12px;
+  font-size: 11.5px;
+}
+
+.media-download-results {
+  margin-top: 4px;
+}
+
+.dl-post-card {
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  border-radius: 12px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.dl-post-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+  padding-bottom: 8px;
+}
+
+.dl-post-header strong {
+  color: #ee2a7b;
+}
+
+.dl-post-header span {
+  color: rgba(255, 255, 255, 0.4);
+}
+
+.dl-caption {
+  max-height: 70px;
+  overflow-y: auto;
+  font-size: 11px;
+  line-height: 1.4;
+  color: rgba(255, 255, 255, 0.6);
+  padding: 6px;
+  background: rgba(0, 0, 0, 0.15);
+  border-radius: 6px;
+}
+
+.dl-items-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.dl-item-card {
+  background: rgba(0, 0, 0, 0.25);
+  border: 1px solid rgba(255, 255, 255, 0.04);
+  border-radius: 8px;
+  padding: 8px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.dl-item-thumb {
+  width: 44px;
+  height: 44px;
+  border-radius: 6px;
+  object-fit: cover;
+  background: #000;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.btn-dl-item {
+  flex: 1;
+  font-size: 11px;
+  padding: 6px 12px;
+  box-shadow: none;
+}
