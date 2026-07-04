@@ -869,6 +869,19 @@ function getShortcodeFromUrl(url) {
   return match ? match[1] : null;
 }
 
+// Convert shortcode to Instagram numeric media ID
+function shortcodeToMediaId(shortcode) {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+  let id = 0n;
+  for (let i = 0; i < shortcode.length; i++) {
+    const char = shortcode[i];
+    const idx = alphabet.indexOf(char);
+    if (idx === -1) return null;
+    id = id * 64n + BigInt(idx);
+  }
+  return id.toString();
+}
+
 // Fetch media info from shortcode (works for other profiles' public posts/reels too!)
 async function fetchAndRenderMedia(shortcode) {
   const resultsContainer = shadowRootRef.querySelector('#downloader-results');
@@ -880,7 +893,14 @@ async function fetchAndRenderMedia(shortcode) {
   `;
 
   try {
-    const res = await fetch(`/api/v1/media/web_info/?shortcode=${shortcode}`, {
+    const mediaId = shortcodeToMediaId(shortcode);
+    if (!mediaId) {
+      throw new Error('Failed to parse shortcode. Invalid characters found.');
+    }
+
+    await logMessage('info', `Resolved shortcode ${shortcode} to Media ID ${mediaId}. Fetching info...`);
+
+    const res = await fetch(`/api/v1/media/${mediaId}/info/`, {
       headers: { 'x-ig-app-id': '936619743392459' }
     });
 
