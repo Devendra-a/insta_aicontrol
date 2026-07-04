@@ -31,8 +31,15 @@ chrome.runtime.onInstalled.addListener(async () => {
     await chrome.storage.local.set(toSet);
   }
   
-  // Set up periodic alarm for autopilot
-  setupAutopilotAlarm(defaults.replyDelay);
+  // Set up periodic alarm for autopilot using the saved delay if present
+  const { replyDelay } = await chrome.storage.local.get('replyDelay');
+  setupAutopilotAlarm(replyDelay || defaults.replyDelay);
+});
+
+// Re-create the alarm on browser startup (alarms can be lost across restarts)
+chrome.runtime.onStartup.addListener(async () => {
+  const { replyDelay } = await chrome.storage.local.get('replyDelay');
+  setupAutopilotAlarm(replyDelay || 15);
 });
 
 // Setup alarm helper
@@ -76,11 +83,8 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
     // Trigger comment check in one of the open instagram tabs
     // We send message to content script to check comments and report back
     const targetTab = tabs[0];
-    try {
-      chrome.tabs.sendMessage(targetTab.id, { action: 'TRIGGER_AUTOPILOT_CHECK' });
-    } catch (err) {
-      console.error('Failed to trigger autopilot check on tab:', err);
-    }
+    chrome.tabs.sendMessage(targetTab.id, { action: 'TRIGGER_AUTOPILOT_CHECK' })
+      .catch(err => console.error('Failed to trigger autopilot check on tab:', err));
   }
 });
 
@@ -98,12 +102,8 @@ async function logAction(type, message) {
     logs.length = 150;
   }
   await chrome.storage.local.set({ logs });
-  // Notify any open dashboard UI
-  try {
-    chrome.runtime.sendMessage({ action: 'LOGS_UPDATED', logs });
-  } catch (e) {
-    // UI might not be open
-  }
+  // Notify any open dashboard UI (may reject if none is listening)
+  chrome.runtime.sendMessage({ action: 'LOGS_UPDATED', logs }).catch(() => {});
 }
 
 // Call Gemini API

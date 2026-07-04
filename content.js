@@ -9,6 +9,16 @@ let activeTab = 'dashboard';
 let currentNiche = 'General Growth & Engagement';
 let autoPilotEnabled = false;
 
+// Escape user-provided text before inserting into innerHTML
+function escapeHTML(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 // Helper to get cookies
 function getCookie(name) {
   const match = document.cookie.match(new RegExp('(^| )' + name + '=([^;]+)'));
@@ -111,13 +121,16 @@ async function checkCommentsAndGenerateDrafts() {
 
   await logMessage('info', 'Scanning recent posts for new comments...');
   
-  // Retrieve settings
-  const settings = await chrome.storage.local.get(['geminiApiKey', 'niche', 'repliesToday', 'dailyLimit']);
+  // Retrieve settings (re-read autoPilot so toggles from other tabs/sessions apply)
+  const settings = await chrome.storage.local.get(['geminiApiKey', 'niche', 'repliesToday', 'dailyLimit', 'autoPilot']);
   if (!settings.geminiApiKey) {
     await logMessage('warning', 'Gemini API Key is missing. Go to Settings tab to add it.');
     return;
   }
   currentNiche = settings.niche || 'General Growth & Engagement';
+  autoPilotEnabled = !!settings.autoPilot;
+  const autopilotToggle = shadowRootRef?.querySelector('#autopilot-toggle');
+  if (autopilotToggle) autopilotToggle.checked = autoPilotEnabled;
 
   const newDrafts = [];
   const repliedComments = (await chrome.storage.local.get('repliedComments')).repliedComments || {};
@@ -223,7 +236,7 @@ Generate the perfect reply:`;
         systemInstruction
       });
 
-      if (response.success) {
+      if (response && response.success) {
         draft.draftText = response.text.trim();
         draft.status = 'drafted';
         await logMessage('info', `Draft ready for @${draft.commenterUsername}'s comment.`);
@@ -239,9 +252,10 @@ Generate the perfect reply:`;
           await postCommentReply(draft, i);
         }
       } else {
+        const errMsg = response?.error || 'No response from background worker. Try reloading the extension.';
         draft.status = 'error';
-        draft.draftText = `Error: ${response.error}`;
-        await logMessage('error', `Failed to generate reply for @${draft.commenterUsername}: ${response.error}`);
+        draft.draftText = `Error: ${errMsg}`;
+        await logMessage('error', `Failed to generate reply for @${draft.commenterUsername}: ${errMsg}`);
       }
     } catch (e) {
       draft.status = 'error';
@@ -295,9 +309,9 @@ async function postCommentReply(draft, index) {
     repliedComments[draft.commentId] = true;
     await chrome.storage.local.set({ repliedComments });
 
-    // Remove from pending list after a delay
+    // Remove from pending list after a delay (match by comment id, not index)
     setTimeout(() => {
-      pendingReplies = pendingReplies.filter((_, idx) => idx !== index);
+      pendingReplies = pendingReplies.filter(d => d.commentId !== draft.commentId);
       updateEngagementUI();
     }, 2000);
 
@@ -359,13 +373,14 @@ Keep it concise, highly strategic, and visually clean (use bullet points and bol
       systemInstruction
     });
 
-    if (response.success) {
+    if (response && response.success) {
       // Basic markdown parsing to HTML helper
       analysisContainer.innerHTML = parseMarkdownToHTML(response.text);
       await logMessage('success', 'AI Growth Report generated successfully.');
     } else {
-      analysisContainer.innerHTML = `<p class="error-msg">Error: ${response.error}</p>`;
-      await logMessage('error', `Failed to generate growth analysis: ${response.error}`);
+      const errMsg = response?.error || 'No response from background worker.';
+      analysisContainer.innerHTML = `<p class="error-msg">Error: ${escapeHTML(errMsg)}</p>`;
+      await logMessage('error', `Failed to generate growth analysis: ${errMsg}`);
     }
   } catch (err) {
     analysisContainer.innerHTML = `<p class="error-msg">An unexpected error occurred.</p>`;
@@ -410,11 +425,11 @@ Separate posts with a divider line (---). Keep the copy highly engaging and form
       systemInstruction
     });
 
-    if (response.success) {
+    if (response && response.success) {
       resultContainer.innerHTML = parseMarkdownToHTML(response.text);
       await logMessage('success', 'Generated 3 new viral post layouts.');
     } else {
-      resultContainer.innerHTML = `<p class="error-msg">Error generating content: ${response.error}</p>`;
+      resultContainer.innerHTML = `<p class="error-msg">Error generating content: ${escapeHTML(response?.error || 'No response from background worker.')}</p>`;
     }
   } catch (err) {
     resultContainer.innerHTML = `<p class="error-msg">Failed to contact AI script writer.</p>`;
@@ -807,14 +822,14 @@ function updateDashboardUI() {
   strip.innerHTML = `
     <img src="${currentProfile.profilePicUrl || 'https://www.instagram.com/static/images/anonymousUser.jpg/d6d7c7c8c69c.jpg'}" alt="profile picture" class="profile-pic" />
     <div class="profile-meta">
-      <div class="user-handle">@${currentProfile.username}</div>
-      <div class="user-fullname">${currentProfile.fullName || ''}</div>
+      <div class="user-handle">@${escapeHTML(currentProfile.username)}</div>
+      <div class="user-fullname">${escapeHTML(currentProfile.fullName || '')}</div>
     </div>
   `;
 
   // Numerical metrics
-  shadowRootRef.querySelector('#stat-followers').textContent = currentProfile.followerCount.toLocaleString();
-  shadowRootRef.querySelector('#stat-posts').textContent = currentProfile.postCount.toLocaleString();
+  shadowRootRef.querySelector('#stat-followers').textContent = (currentProfile.followerCount || 0).toLocaleString();
+  shadowRootRef.querySelector('#stat-posts').textContent = (currentProfile.postCount || 0).toLocaleString();
 
   // Calculate Engagement Rate
   if (recentPosts.length > 0) {
@@ -823,7 +838,8 @@ function updateDashboardUI() {
       totalEngagements += (post.likes || 0) + (post.commentsCount || 0);
     });
     const avgEngagements = totalEngagements / recentPosts.length;
-    const engagementRate = ((avgEngagements / currentProfile.followerCount) * 100).toFixed(2);
+    const followers = currentProfile.followerCount || 1;
+    const engagementRate = ((avgEngagements / followers) * 100).toFixed(2);
     shadowRootRef.querySelector('#stat-engagement').textContent = `${engagementRate}%`;
 
     // Populate post performance table
@@ -836,11 +852,11 @@ function updateDashboardUI() {
         <td class="post-cell">
           <a href="${post.link}" target="_blank" class="post-preview-link">
             <img src="${post.thumbnailUrl || 'https://www.instagram.com/static/images/anonymousUser.jpg/d6d7c7c8c69c.jpg'}" class="table-post-thumb" />
-            <span class="caption-snippet">${post.caption ? post.caption.substring(0, 35) + '...' : 'View Post'}</span>
+            <span class="caption-snippet">${post.caption ? escapeHTML(post.caption.substring(0, 35)) + '...' : 'View Post'}</span>
           </a>
         </td>
-        <td>${post.likes.toLocaleString()}</td>
-        <td>${post.commentsCount.toLocaleString()}</td>
+        <td>${(post.likes || 0).toLocaleString()}</td>
+        <td>${(post.commentsCount || 0).toLocaleString()}</td>
       `;
       tableBody.appendChild(row);
     });
@@ -867,16 +883,16 @@ function updateEngagementUI() {
     item.innerHTML = `
       <div class="comment-header">
         <div class="commenter-meta">
-          <strong>@${draft.commenterUsername}</strong>
-          <span class="post-ref">on post <a href="https://instagram.com/p/${draft.postCode}" target="_blank">#${draft.postCode}</a></span>
+          <strong>@${escapeHTML(draft.commenterUsername)}</strong>
+          <span class="post-ref">on post <a href="https://instagram.com/p/${encodeURIComponent(draft.postCode)}" target="_blank">#${escapeHTML(draft.postCode)}</a></span>
         </div>
         <span class="badge badge-${draft.status}">${draft.status.toUpperCase()}</span>
       </div>
-      <div class="comment-body-text">"${draft.commentText}"</div>
-      
+      <div class="comment-body-text">"${escapeHTML(draft.commentText)}"</div>
+
       <div class="ai-reply-area">
         <div class="area-label">AI Proposed Response:</div>
-        <textarea class="reply-edit-box" id="reply-edit-${idx}" ${draft.status === 'posted' || draft.status === 'posting' ? 'disabled' : ''}>${draft.draftText}</textarea>
+        <textarea class="reply-edit-box" id="reply-edit-${idx}" ${draft.status === 'posted' || draft.status === 'posting' ? 'disabled' : ''}>${escapeHTML(draft.draftText)}</textarea>
       </div>
 
       <div class="card-actions">
@@ -930,14 +946,15 @@ Generate the perfect reply:`;
             systemInstruction
           });
 
-          if (response.success) {
+          if (response && response.success) {
             draft.draftText = response.text.trim();
             draft.status = 'drafted';
             await logMessage('success', `Regenerated reply for @${draft.commenterUsername}`);
           } else {
+            const errMsg = response?.error || 'No response from background worker.';
             draft.status = 'error';
-            draft.draftText = `Error: ${response.error}`;
-            await logMessage('error', `Failed to regenerate reply: ${response.error}`);
+            draft.draftText = `Error: ${errMsg}`;
+            await logMessage('error', `Failed to regenerate reply: ${errMsg}`);
           }
         } catch (e) {
           draft.status = 'error';
@@ -966,7 +983,7 @@ function updateLogsUI() {
     logItem.className = `log-item ${log.type}`;
     logItem.innerHTML = `
       <span class="log-time">[${timeStr}]</span>
-      <span class="log-text">${log.message}</span>
+      <span class="log-text">${escapeHTML(log.message)}</span>
     `;
     logsDisplay.appendChild(logItem);
   });
@@ -979,6 +996,19 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       .then(() => sendResponse({ success: true }))
       .catch(err => sendResponse({ success: false, error: err.message }));
     return true;
+  }
+});
+
+// Keep state in sync when settings change in another tab
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area !== 'local') return;
+  if (changes.autoPilot) {
+    autoPilotEnabled = !!changes.autoPilot.newValue;
+    const toggle = shadowRootRef?.querySelector('#autopilot-toggle');
+    if (toggle) toggle.checked = autoPilotEnabled;
+  }
+  if (changes.niche) {
+    currentNiche = changes.niche.newValue || 'General Growth & Engagement';
   }
 });
 
